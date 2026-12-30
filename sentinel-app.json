@@ -1,0 +1,7 @@
+{
+    "id": "sea",
+    "title": "Sentinel Sea",
+    "portBase": 8130,
+    "components": ["sea", "radio", "sdr-manager-remote", "docs"],
+    "decoders": ["ais"]
+}
