@@ -19,6 +19,7 @@ function mountDetails(overrides: Partial<InstanceType<typeof SeaPortDetails>['$p
     props: {
       port: PORT,
       coordinates: [-1.4045, 50.8995],
+      canListen: true,
       sdrConnected: true,
       tuneNotice: false,
       ...overrides,
@@ -77,9 +78,48 @@ describe('SeaPortDetails', () => {
     expect(notice.text()).toBe('Connect an SDR before tuning')
   })
 
+  it('shows each channel as plain text when the app has no SDR section', async () => {
+    const wrapper = mountDetails({ canListen: false, sdrConnected: false })
+    const channels = wrapper.findAll('.sea-port-channel')
+    expect(channels.map((cell) => cell.get('.ba-data-cell-label').text())).toEqual([
+      'VTS · CH 12',
+      'PATROL · CH 14',
+      'CALLING · CH 16',
+    ])
+    expect(channels.map((cell) => cell.get('.ba-data-cell-value').text())).toEqual([
+      '156.600 · NFM',
+      '156.700 · NFM',
+      '156.800 · NFM',
+    ])
+    expect(wrapper.find('button').exists()).toBe(false)
+    await channels[0]!.trigger('click')
+    expect(wrapper.emitted('tune')).toBeUndefined()
+  })
+
+  it('has no accessibility violations with plain-text channels', async () => {
+    const wrapper = mount(SeaPortDetails, {
+      props: {
+        port: PORT,
+        coordinates: [-1.4, 50.9],
+        canListen: false,
+        sdrConnected: false,
+        tuneNotice: false,
+      },
+      attachTo: document.body,
+    })
+    expect(await axe(wrapper.element)).toHaveNoViolations()
+    wrapper.unmount()
+  })
+
   it('has no accessibility violations', async () => {
     const wrapper = mount(SeaPortDetails, {
-      props: { port: PORT, coordinates: [-1.4, 50.9], sdrConnected: false, tuneNotice: true },
+      props: {
+        port: PORT,
+        coordinates: [-1.4, 50.9],
+        canListen: true,
+        sdrConnected: false,
+        tuneNotice: true,
+      },
       attachTo: document.body,
     })
     expect(await axe(wrapper.element)).toHaveNoViolations()

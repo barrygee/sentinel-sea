@@ -23,7 +23,8 @@
           v-if="portFor(item.key)"
           :port="portFor(item.key)!.properties"
           :coordinates="portFor(item.key)!.geometry.coordinates as [number, number]"
-          :sdr-connected="radioConnected"
+          :can-listen="canListen"
+          :sdr-connected="sdrConnected"
           :tune-notice="tuneNotice === item.key"
           @tune="tunePortChannel(portFor(item.key)!.properties, $event)"
         />
@@ -50,7 +51,7 @@ import BaseFilterPanel, { type FilterPanelItem } from '@sentinel/ui/base/BaseFil
 import SeaVesselDetails from './SeaVesselDetails.vue'
 import SeaPortDetails from './SeaPortDetails.vue'
 import { useSeaStore, type SeaVessel } from './stores/sea'
-import { useRadio } from '@sentinel/shell-api/shell/useRadio'
+import { useListening } from '@sentinel/shell-api/shell/useListening'
 import { useNotificationsStore } from '@sentinel/shell-api/stores/notifications'
 import { familyMatchesCategory, vesselFamilyLabel } from './utils/aisShipType'
 import { useDocumentEvent } from '@sentinel/ui/composables/useDocumentEvent'
@@ -63,7 +64,7 @@ import {
 import { formatMarineVhfMhz, marineVhfChannelHz, MARINE_VHF_MODE } from './utils/marineVhf'
 
 const seaStore = useSeaStore()
-const { radio, connected: radioConnected } = useRadio()
+const { listening, available: canListen, connected: sdrConnected } = useListening()
 const notificationsStore = useNotificationsStore()
 
 /** Whether the ports overlay is on — the ports are listed exactly when they
@@ -173,9 +174,12 @@ function onRowPick(key: string): void {
 // Which port row is showing the "connect an SDR" hint (by LOCODE).
 const tuneNotice = ref<string | null>(null)
 
-/** Tune the SDR to a port's channel, the way the Air pane tunes an airport. */
+/**
+ * Tune the SDR to a port's channel, the way the Air pane tunes an airport.
+ * Without the SDR section the channels are plain text, so nothing calls this.
+ */
 function tunePortChannel(port: PortProperties, portChannel: PortChannel): void {
-  if (!radio.value || !radioConnected.value) {
+  if (!listening.value || !sdrConnected.value) {
     tuneNotice.value = port.locode
     return
   }
@@ -186,7 +190,7 @@ function tunePortChannel(port: PortProperties, portChannel: PortChannel): void {
   if (hz === null) return
   /* v8 ignore stop */
   const display = `CH ${portChannel.channel} ${formatMarineVhfMhz(portChannel.channel)}`
-  radio.value.tune({ hz, mode: MARINE_VHF_MODE, satName: `${port.name} ${portChannel.label}` })
+  listening.value.tune({ hz, mode: MARINE_VHF_MODE, satName: `${port.name} ${portChannel.label}` })
   notificationsStore.add({
     type: 'system',
     title: `${port.locode} ${portChannel.label.toUpperCase()}`,

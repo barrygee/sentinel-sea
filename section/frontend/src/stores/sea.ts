@@ -35,10 +35,18 @@ export interface SeaVessel {
 
 /**
  * The AIS decoder's health as reported alongside every snapshot. `connecting`
- * (before the first snapshot) and `unreachable` (the backend didn't answer) are
- * set here; the rest come from the backend.
+ * is set here before the first snapshot, and by the backend while the chosen
+ * SDR is first being started; `unreachable` (the backend didn't answer) is only
+ * set here. `receiver-down` is a chosen SDR that could not be started.
  */
-export type SeaFeedStatus = 'connecting' | 'no-source' | 'down' | 'stale' | 'live' | 'unreachable'
+export type SeaFeedStatus =
+  | 'connecting'
+  | 'no-source'
+  | 'receiver-down'
+  | 'down'
+  | 'stale'
+  | 'live'
+  | 'unreachable'
 
 /** Feed metadata carried by the snapshot response (everything but the rows). */
 export interface SeaFeedInfo {

@@ -6,7 +6,7 @@
  * ICAO. Channels are the port-control / VTS working channels as published by
  * each harbour authority (verified September 2026) plus Ch 16, the
  * international calling and distress channel every port watches. Frequencies are derived from the
- * channel plan in `@/utils/marineVhf`, so the data only ever names channels.
+ * channel plan in `../../utils/marineVhf`, so the data only ever names channels.
  */
 
 /** One published VHF working channel of a port. */

@@ -23,11 +23,11 @@
  */
 import { onMounted, ref, watch } from 'vue'
 import RadioSelect from '@sentinel/shell-api/settings/RadioSelect.vue'
-import { useRadio } from '@sentinel/shell-api/shell/useRadio'
+import { useReceivers } from '@sentinel/shell-api/shell/useReceivers'
 import * as settingsApi from '@sentinel/shell-api/services/settingsApi'
 
-// The decoder is released through the radio platform's `radio.decoders` (F10).
-const { radio } = useRadio()
+// The decoder is released through the radio hub's `receivers.decoders`.
+const { receivers } = useReceivers()
 const emit = defineEmits<{ stage: [fn: () => Promise<unknown> | void] }>()
 const selectedRadioValue = ref('')
 /** True while the persisted choice is written into the dropdown, so the model
@@ -42,7 +42,7 @@ watch(
     emit('stage', async () => {
       await settingsApi.put('sea', 'aisSdrRadioId', radioId)
       // Giving the radio back is confirmed here; the backend starts a new one.
-      const decoders = radio.value?.decoders
+      const decoders = receivers.value?.decoders
       const decodingRadioId = decoders?.activeRadioId('ais') ?? null
       if (radioId === null && decoders && decodingRadioId !== null) {
         const stopped = await decoders.stop('ais', decodingRadioId)
@@ -61,6 +61,6 @@ onMounted(async () => {
   isHydrating = false
   // The backend resumes the persisted AIS radio on startup, so the database —
   // not the store's localStorage cache — is the truth about what is decoding.
-  await radio.value?.decoders.refresh('ais')
+  await receivers.value?.decoders.refresh('ais')
 })
 </script>

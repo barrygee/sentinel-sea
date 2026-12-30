@@ -10,8 +10,9 @@ from __future__ import annotations
 from backend.cache import now_ms
 from backend.config import settings as app_settings
 from backend.platform.bus import bus
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from sentinel_sea.services import ais_store
+from sentinel_sea.services import ais_store, sea_ais_receiver
 
 Bbox = tuple[float, float, float, float]
 """``(south, west, north, east)`` in degrees; west > east crosses the antimeridian."""
@@ -33,12 +34,15 @@ def parse_bbox(raw: str | None) -> Bbox | None:
     return south, west, north, east
 
 
-async def feed_status() -> dict[str, object]:
+async def feed_status(db: AsyncSession) -> dict[str, object]:
     """The state of Sea's only source, the SDR AIS decode bridge.
 
     The statuses are chosen for what the operator can DO about them:
 
       * ``no-source``  — no radio picked yet: nothing can ever arrive (actionable)
+      * ``receiver-down`` — a radio is picked but could not be started; Sea keeps
+                         trying (``services/sea_ais_receiver.py``)
+      * ``connecting`` — a radio is picked and its first start hasn't finished
       * ``down``       — bridge running but the decoder isn't connected
       * ``stale``      — decoding, but the radio has been moved off 162 MHz, so
                          only silence is reaching Direwolf until it retunes
@@ -56,10 +60,19 @@ async def feed_status() -> dict[str, object]:
     running = bool(bridge_state["running"])
     on_channel = bool(bridge_state["on_channel"])
     decoder_reachable = bool(bridge_state["decoder_reachable"])
-    if not running:
+    receiver = await sea_ais_receiver.desired_receiver(db)
+    start_failure = None
+    if receiver is not None and not await sea_ais_receiver.is_decoding(db, receiver, bridge_running=running):
+        start_failure = sea_ais_receiver.start_failure(receiver)
+    if start_failure is not None:
+        # Also while an earlier receiver still decodes: the one chosen now is not in use.
+        status, error = "receiver-down", start_failure
+    elif not running and receiver is None:
         status, error = "no-source", "No AIS receiver selected"
+    elif not running:
+        status, error = "connecting", None
     elif not decoder_reachable:
-        status, error = "down", "The AIS decoder container is not connected"
+        status, error = "down", "The AIS decoder is not connected"
     elif not on_channel:
         status, error = "stale", "The radio has been tuned away from the AIS channels"
     else:
@@ -81,6 +94,8 @@ async def feed_status() -> dict[str, object]:
     }
 
 
-async def vessel_snapshot(max_rows: int, bbox: Bbox | None) -> tuple[list[dict[str, object]], dict[str, object]]:
+async def vessel_snapshot(
+    db: AsyncSession, max_rows: int, bbox: Bbox | None
+) -> tuple[list[dict[str, object]], dict[str, object]]:
     """The vessels inside `bbox` (everywhere when None), at most `max_rows`, plus the feed's status."""
-    return ais_store.store.vessels(max_rows, bbox), await feed_status()
+    return ais_store.store.vessels(max_rows, bbox), await feed_status(db)

@@ -5,7 +5,7 @@ import { nextTick } from 'vue'
 import { axe } from 'jest-axe'
 import SeaFilter from './SeaFilter.vue'
 import { useSeaStore, type SeaVessel } from './stores/sea'
-import { provideFakeRadio } from '@sentinel/shell-api/testing/fakeRadio'
+import { provideFakeListening } from '@sentinel/shell-api/testing/fakeRadio'
 import { useNotificationsStore } from '@sentinel/shell-api/stores/notifications'
 import { PORTS_DATA } from './controls/ports/portsData'
 
@@ -291,15 +291,15 @@ describe('SeaFilter', () => {
       expect(wrapper.find('.bfp-expanded').text()).toContain('PRIDE OF KENT')
     })
 
-    it('asks for an SDR before tuning, then tunes the channel through the radio capability and notifies', async () => {
-      const radio = provideFakeRadio({ connected: false })
+    it('asks for an SDR before tuning, then tunes the channel through the listening capability and notifies', async () => {
+      const listening = provideFakeListening({ connected: false })
       try {
         const notificationsStore = useNotificationsStore()
         store.setSearchExpandedPort('GBSOU')
         const wrapper = mount(SeaFilter)
         const channelButton = wrapper.find('.sea-port-channel')
         await channelButton.trigger('click')
-        expect(radio.tune).not.toHaveBeenCalled()
+        expect(listening.tune).not.toHaveBeenCalled()
         expect(wrapper.find('.sea-port-notice').exists()).toBe(true)
         // Another port's row shows no notice: it is keyed by LOCODE.
         store.setSearchExpandedPort('GBDVR')
@@ -309,12 +309,12 @@ describe('SeaFilter', () => {
         await nextTick()
         expect(wrapper.find('.sea-port-notice').exists()).toBe(true)
 
-        radio.state.connected = true
+        listening.state.connected = true
         await nextTick()
         await wrapper.find('.sea-port-channel').trigger('click')
         expect(wrapper.find('.sea-port-notice').exists()).toBe(false)
-        expect(radio.tune).toHaveBeenCalledOnce()
-        expect(radio.tune.mock.calls[0]![0]).toEqual({
+        expect(listening.tune).toHaveBeenCalledOnce()
+        expect(listening.tune.mock.calls[0]![0]).toEqual({
           hz: 156_600_000,
           mode: 'NFM',
           satName: 'Southampton VTS',
@@ -325,15 +325,18 @@ describe('SeaFilter', () => {
           detail: 'Tuned CH 12 156.600 NFM',
         })
       } finally {
-        radio.withdraw()
+        listening.withdraw()
       }
     })
 
-    it('asks for an SDR when no section provides a radio at all', async () => {
+    it('offers no tuning when the app has no SDR section', async () => {
       store.setSearchExpandedPort('GBSOU')
       const wrapper = mount(SeaFilter)
-      await wrapper.find('.sea-port-channel').trigger('click')
-      expect(wrapper.find('.sea-port-notice').exists()).toBe(true)
+      const channel = wrapper.get('.sea-port-channel')
+      expect(channel.text()).toContain('156.600 · NFM')
+      expect(wrapper.find('button.sea-port-channel').exists()).toBe(false)
+      await channel.trigger('click')
+      expect(wrapper.find('.sea-port-notice').exists()).toBe(false)
     })
 
     it('has no accessibility violations', async () => {

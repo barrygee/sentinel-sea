@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import logging
 
 from backend.modules.manifest import section_manifest
 from backend.platform.lifecycle import ModuleLifecycle
@@ -11,45 +10,42 @@ from sentinel_sea.database import create_sea_tables
 from sentinel_sea.services import sea_ais_receiver
 from sentinel_sea.services.vessel_upkeep import upkeep
 
-logger = logging.getLogger(__name__)
-
-# Before retrying a startup receiver reconcile that failed. When Sea runs in its
-# own container (P6.4) its start can fall while core — which holds the settings
-# it reads — or the radio hub is still starting, or before the broker allows its
-# subjects; nothing else would retry it until one of those settings next changed.
+# How often to check that the designated AIS radio is decoding, and try again if
+# not. Its dongle may be unplugged, or its computer still starting, when Sea
+# starts or the setting is saved; nothing else would retry it until the setting
+# next changed.
 RECEIVER_RETRY_S = 60
 
-_receiver_retry_task: asyncio.Task[None] | None = None
+_receiver_task: asyncio.Task[None] | None = None
 
 
-async def _reconcile_receiver_until_done() -> None:
-    """Run the startup receiver reconcile, retrying every `RECEIVER_RETRY_S` until it succeeds once."""
-    if await sea_ais_receiver.reconcile_now():
-        return
-    logger.info("Sea: retrying the AIS receiver reconcile every %d s until it succeeds", RECEIVER_RETRY_S)
+async def _keep_receiver_decoding() -> None:
+    """Reconcile the receiver now, then again every `RECEIVER_RETRY_S` while it needs it."""
+    reconciled = await sea_ais_receiver.reconcile_now()
     while True:
         await asyncio.sleep(RECEIVER_RETRY_S)
-        if await sea_ais_receiver.reconcile_now():
-            return
+        # A failed reconcile may have left a radio to release, which needs_retry doesn't look for.
+        if not reconciled or await sea_ais_receiver.needs_retry():
+            reconciled = await sea_ais_receiver.reconcile_now()
 
 
 async def _start() -> None:
-    global _receiver_retry_task
+    global _receiver_task
     # Warms the vessel store from the last snapshot, then expires and saves it on a tick.
     await upkeep.start()
     # With a designated AIS radio, start decoding now rather than when the Sea
     # page is first opened. In the background: it waits on the radio
     # hub, and Sea must finish starting whether or not the hub answers.
-    _receiver_retry_task = asyncio.create_task(_reconcile_receiver_until_done(), name="sea-ais-receiver-reconcile")
+    _receiver_task = asyncio.create_task(_keep_receiver_decoding(), name="sea-ais-receiver-reconcile")
 
 
 async def _stop() -> None:
-    global _receiver_retry_task
-    if _receiver_retry_task is not None:
-        _receiver_retry_task.cancel()
+    global _receiver_task
+    if _receiver_task is not None:
+        _receiver_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
-            await _receiver_retry_task
-        _receiver_retry_task = None
+            await _receiver_task
+        _receiver_task = None
     await upkeep.stop()
 
 

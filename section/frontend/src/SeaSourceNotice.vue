@@ -20,7 +20,7 @@
 <script setup lang="ts">
 /**
  * Says why the Sea map is empty, when it is empty for a reason the operator
- * can act on: a missing receiver, a stopped decoder, or a radio that has been
+ * can act on: a missing receiver, one that can't be reached, a stopped decoder, or a radio that has been
  * tuned away from the AIS channels. Only rendered when there is something to
  * say; a live feed needs no announcement.
  *
@@ -40,8 +40,10 @@ const settingsStore = useSettingsStore()
 const degradedMessage = computed<string | null>(() => {
   const { status, error } = props.feed
   switch (status) {
+    case 'receiver-down':
+      return `${error ?? 'The AIS SDR could not be started'}. Check it in Settings › SDR. Sea tries again every minute; vessels shown may be stale.`
     case 'down':
-      return `The AIS decoder is not running${error ? ` — ${error}` : ''}. Start it with \`sentinel decoders enable ais\`; vessels shown may be stale.`
+      return `The AIS decoder is not running${error ? ` — ${error}` : ''}. Start it with this app's \`decoders enable ais\` command; vessels shown may be stale.`
     case 'stale':
       return `The AIS receiver has been tuned away from the AIS channels${error ? ` — ${error}` : ''}. It retunes itself within about 15 seconds; vessels shown may be stale.`
     case 'unreachable':
