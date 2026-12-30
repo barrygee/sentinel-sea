@@ -59,7 +59,7 @@ async def feed_status() -> dict[str, object]:
     if not running:
         status, error = "no-source", "No AIS receiver selected"
     elif not decoder_reachable:
-        status, error = "down", "The AIS decoder container is not connected"
+        status, error = "down", "The AIS decoder is not connected"
     elif not on_channel:
         status, error = "stale", "The radio has been tuned away from the AIS channels"
     else:
