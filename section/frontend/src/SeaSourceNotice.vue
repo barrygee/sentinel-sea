@@ -41,7 +41,7 @@ const degradedMessage = computed<string | null>(() => {
   const { status, error } = props.feed
   switch (status) {
     case 'down':
-      return `The AIS decoder is not running${error ? ` — ${error}` : ''}. Start it with \`sentinel decoders enable ais\`; vessels shown may be stale.`
+      return `The AIS decoder is not running${error ? ` — ${error}` : ''}. Start it with this app's \`decoders enable ais\` command; vessels shown may be stale.`
     case 'stale':
       return `The AIS receiver has been tuned away from the AIS channels${error ? ` — ${error}` : ''}. It retunes itself within about 15 seconds; vessels shown may be stale.`
     case 'unreachable':

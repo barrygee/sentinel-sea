@@ -5,16 +5,21 @@
     <BaseDataCell label="LONGITUDE" :value="formatLongitude(coordinates[0])" />
   </BaseDataGrid>
   <BaseDataGrid title="VHF CHANNELS" :columns="2">
-    <TuneFrequencyCell
-      v-for="portChannel in tunableChannels"
-      :key="portChannel.channel"
-      class="sea-port-channel"
-      :label="`${portChannel.label.toUpperCase()} · CH ${portChannel.channel}`"
-      :frequency="formatMarineVhfMhz(portChannel.channel)"
-      :mode="MARINE_VHF_MODE"
-      :sdr-connected="sdrConnected"
-      @tune="emit('tune', portChannel)"
-    />
+    <template v-for="portChannel in tunableChannels" :key="portChannel.channel">
+      <TuneFrequencyCell
+        v-if="canListen"
+        class="sea-port-channel"
+        :label="channelLabel(portChannel)"
+        :frequency="formatMarineVhfMhz(portChannel.channel)"
+        :mode="MARINE_VHF_MODE"
+        :sdr-connected="sdrConnected"
+        @tune="emit('tune', portChannel)"
+      />
+      <BaseDataCell v-else class="sea-port-channel" :label="channelLabel(portChannel)">
+        {{ formatMarineVhfMhz(portChannel.channel)
+        }}<span class="ba-data-cell-mode"> · {{ MARINE_VHF_MODE }}</span>
+      </BaseDataCell>
+    </template>
   </BaseDataGrid>
   <div v-if="tuneNotice" class="sea-port-notice" role="status">Connect an SDR before tuning</div>
 </template>
@@ -22,8 +27,9 @@
 <script setup lang="ts">
 /**
  * The expanded detail of one port in the Sea FILTER pane: identity, position
- * and its VHF working channels, each channel a tune button. Mirrors the
- * airport accordion in the Air pane over the shared data-grid sections.
+ * and its VHF working channels. With the SDR section beside Sea, each channel
+ * is a tune button; without it, they are plain text. Mirrors the airport
+ * accordion in the Air pane over the shared data-grid sections.
  */
 import { computed } from 'vue'
 import BaseDataGrid from '@sentinel/ui/base/BaseDataGrid.vue'
@@ -35,16 +41,22 @@ import { formatMarineVhfMhz, marineVhfChannelHz, MARINE_VHF_MODE } from './utils
 const props = defineProps<{
   port: PortProperties
   coordinates: [number, number]
+  /** Whether the app has the SDR section, so a channel can be tuned to. */
+  canListen: boolean
   sdrConnected: boolean
   /** Show the "connect an SDR" hint under the channels. */
   tuneNotice: boolean
 }>()
 const emit = defineEmits<{ tune: [portChannel: PortChannel] }>()
 
-/** Channels the plan can turn into a frequency — the only ones worth a button. */
+/** Channels the plan can turn into a frequency — the only ones worth listing. */
 const tunableChannels = computed(() =>
   props.port.channels.filter((portChannel) => marineVhfChannelHz(portChannel.channel) !== null),
 )
+
+function channelLabel(portChannel: PortChannel): string {
+  return `${portChannel.label.toUpperCase()} · CH ${portChannel.channel}`
+}
 
 function formatLatitude(latitude: number): string {
   return `${Math.abs(latitude).toFixed(4)}°${latitude >= 0 ? 'N' : 'S'}`

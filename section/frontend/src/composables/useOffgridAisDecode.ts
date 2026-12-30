@@ -1,5 +1,5 @@
 import { computed, watch } from 'vue'
-import { useRadio } from '@sentinel/shell-api/shell/useRadio'
+import { useReceivers } from '@sentinel/shell-api/shell/useReceivers'
 import { useSettingsStore } from '@sentinel/shell-api/stores/settings'
 
 /**
@@ -27,8 +27,8 @@ import { useSettingsStore } from '@sentinel/shell-api/stores/settings'
  * opened. Decode stops when the operator clears the radio in Settings.
  */
 export function useOffgridAisDecode() {
-  // Decode runs through the radio platform's `radio.decoders` (F10).
-  const { radio } = useRadio()
+  // Decode runs through the radio hub's `receivers.decoders`.
+  const { receivers } = useReceivers()
   const settingsStore = useSettingsStore()
 
   /** The radio designated as the AIS receiver, or null when none is set. */
@@ -40,8 +40,8 @@ export function useOffgridAisDecode() {
   watch(
     designatedRadioId,
     async (nextRadioId) => {
-      const decoders = radio.value?.decoders
-      // No radio platform registered: there is nothing to decode on.
+      const decoders = receivers.value?.decoders
+      // No radio hub in this app: there is nothing to decode on.
       if (!decoders) return
       if (nextRadioId !== null) {
         // The backend runs a single AIS bridge, so starting on another radio
