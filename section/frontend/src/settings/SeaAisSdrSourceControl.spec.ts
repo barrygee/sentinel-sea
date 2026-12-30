@@ -4,8 +4,8 @@ import { axe } from 'jest-axe'
 import { createPinia, setActivePinia } from 'pinia'
 import SeaAisSdrSourceControl from './SeaAisSdrSourceControl.vue'
 import * as settingsApi from '@sentinel/shell-api/services/settingsApi'
-import { provideFakeRadio } from '@sentinel/shell-api/testing/fakeRadio'
-import type { RadioSummary } from '@sentinel/shell-api/shell/radioCapability'
+import { provideFakeReceivers } from '@sentinel/shell-api/testing/fakeRadio'
+import type { RadioSummary } from '@sentinel/shell-api/shell/receiversCapability'
 
 /**
  * Settings › SEA › AIS SDR. The control records which radio is the
@@ -16,19 +16,19 @@ import type { RadioSummary } from '@sentinel/shell-api/shell/radioCapability'
  * the shape of what is finally written for a pick and for a clear.
  */
 
-// Radios and the AIS decoder come from the `radio` capability (F10) — a fake here.
+// Radios and the AIS decoder come from the `receivers` capability — a fake here.
 function radio(overrides: Partial<RadioSummary> = {}): RadioSummary {
   return { id: 1, name: 'Mast Dongle', enabled: true, available: true, ...overrides }
 }
 
-let fakeRadio: ReturnType<typeof provideFakeRadio>
+let fakeReceivers: ReturnType<typeof provideFakeReceivers>
 
 /**
  * Mount with the radios the backend offers and whatever `sea.aisSdrRadioId`
  * holds, then let both requests settle.
  */
 async function mountControl(radios: RadioSummary[], stored: Record<string, unknown> | null = null) {
-  fakeRadio.listRadios.mockResolvedValue(radios)
+  fakeReceivers.listRadios.mockResolvedValue(radios)
   vi.spyOn(settingsApi, 'getNamespace').mockResolvedValue(stored)
   const wrapper = mount(SeaAisSdrSourceControl)
   await flushPromises()
@@ -51,12 +51,12 @@ async function applyStaged(wrapper: ReturnType<typeof mount>) {
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  fakeRadio = provideFakeRadio()
+  fakeReceivers = provideFakeReceivers()
   vi.spyOn(settingsApi, 'put').mockResolvedValue(undefined)
 })
 
 afterEach(() => {
-  fakeRadio.withdraw()
+  fakeReceivers.withdraw()
   vi.restoreAllMocks()
 })
 
@@ -169,23 +169,23 @@ describe('SeaAisSdrSourceControl — releasing the radio', () => {
    * panel for a Sea map nobody is watching.
    */
   it('stops decode when the receiver is cleared while decoding', async () => {
-    fakeRadio.state.activeDecoders.ais = 1
+    fakeReceivers.state.activeDecoders.ais = 1
     const wrapper = await mountControl([radio()], { aisSdrRadioId: 1 })
 
     await pick(wrapper, '')
     await applyStaged(wrapper)
 
-    expect(fakeRadio.decoders.refresh).toHaveBeenCalledWith('ais')
-    expect(fakeRadio.decoders.stop).toHaveBeenCalledWith('ais', 1)
+    expect(fakeReceivers.decoders.refresh).toHaveBeenCalledWith('ais')
+    expect(fakeReceivers.decoders.stop).toHaveBeenCalledWith('ais', 1)
     expect(settingsApi.put).toHaveBeenCalledWith('sea', 'aisSdrRadioId', null)
   })
 
   it('reports an error when decode could not be stopped', async () => {
     // A radio that could not be released is not a saved setting, so the panel
     // must say ERROR rather than SAVED.
-    fakeRadio.state.activeDecoders.ais = 1
+    fakeReceivers.state.activeDecoders.ais = 1
     const wrapper = await mountControl([radio()], { aisSdrRadioId: 1 })
-    fakeRadio.decoders.stop.mockResolvedValue(false)
+    fakeReceivers.decoders.stop.mockResolvedValue(false)
 
     await pick(wrapper, '')
     await expect(applyStaged(wrapper)).rejects.toThrow('could not be stopped')
@@ -197,13 +197,13 @@ describe('SeaAisSdrSourceControl — releasing the radio', () => {
     await pick(wrapper, '')
     await applyStaged(wrapper)
 
-    expect(fakeRadio.decoders.stop).not.toHaveBeenCalled()
+    expect(fakeReceivers.decoders.stop).not.toHaveBeenCalled()
   })
 
-  it('still clears the setting when no section provides a radio', async () => {
+  it('still clears the setting in an app without the radio hub', async () => {
     const wrapper = await mountControl([radio()], { aisSdrRadioId: 1 })
     await pick(wrapper, '')
-    fakeRadio.withdraw()
+    fakeReceivers.withdraw()
 
     await applyStaged(wrapper)
 
@@ -217,7 +217,7 @@ describe('SeaAisSdrSourceControl — releasing the radio', () => {
     await pick(wrapper, '1')
     await applyStaged(wrapper)
 
-    expect(fakeRadio.decoders.start).not.toHaveBeenCalled()
+    expect(fakeReceivers.decoders.start).not.toHaveBeenCalled()
     expect(settingsApi.put).toHaveBeenCalledWith('sea', 'aisSdrRadioId', 1)
   })
 })

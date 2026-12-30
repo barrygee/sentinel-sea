@@ -139,10 +139,11 @@ class TestFeedStatus:
         assert body["channelBHz"] == settings.ais_channel_b_hz
 
     def test_reports_down_when_the_sidecar_is_absent(self, client):
-        # The bridge is serving PCM but no decoder container has connected.
+        # The bridge is serving PCM but no decoder has connected.
         self._register_bridge(reachable=False)
         body = client.get("/api/sea/status").json()
         assert body["status"] == "down"
+        assert body["error"] == "The AIS decoder is not connected"
 
     def test_reports_stale_when_tuned_off_channel(self, client):
         # Deliberately NOT "live": the radio has been moved off 162 MHz, so

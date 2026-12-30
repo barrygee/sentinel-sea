@@ -35,7 +35,7 @@ describe('SeaSourceNotice', () => {
   it.each([
     [
       'down',
-      'The AIS decoder is not running. Start it with `sentinel decoders enable ais`; vessels shown may be stale.',
+      "The AIS decoder is not running. Start it with this app's `decoders enable ais` command; vessels shown may be stale.",
     ],
     [
       'stale',

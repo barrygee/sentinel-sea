@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import { useOffgridAisDecode } from './useOffgridAisDecode'
-import { provideFakeRadio } from '@sentinel/shell-api/testing/fakeRadio'
+import { provideFakeReceivers } from '@sentinel/shell-api/testing/fakeRadio'
 import { useSettingsStore } from '@sentinel/shell-api/stores/settings'
 
 /**
@@ -29,10 +29,10 @@ function mountDecode() {
   return mount(harness)
 }
 
-// Decode runs through the `radio` capability's decoders (F10) — a fake here.
-let fakeRadio: ReturnType<typeof provideFakeRadio>
-let startSpy: ReturnType<typeof provideFakeRadio>['decoders']['start']
-let stopSpy: ReturnType<typeof provideFakeRadio>['decoders']['stop']
+// Decode runs through the `receivers` capability's decoders — a fake here.
+let fakeReceivers: ReturnType<typeof provideFakeReceivers>
+let startSpy: ReturnType<typeof provideFakeReceivers>['decoders']['start']
+let stopSpy: ReturnType<typeof provideFakeReceivers>['decoders']['stop']
 
 /** Designate a radio as SEA's AIS receiver. */
 function designateReceiver(radioId: number | null) {
@@ -42,13 +42,13 @@ function designateReceiver(radioId: number | null) {
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  fakeRadio = provideFakeRadio()
-  startSpy = fakeRadio.decoders.start
-  stopSpy = fakeRadio.decoders.stop
+  fakeReceivers = provideFakeReceivers()
+  startSpy = fakeReceivers.decoders.start
+  stopSpy = fakeReceivers.decoders.stop
 })
 
 afterEach(() => {
-  fakeRadio.withdraw()
+  fakeReceivers.withdraw()
   vi.restoreAllMocks()
 })
 
@@ -103,7 +103,7 @@ describe('useOffgridAisDecode', () => {
       designateReceiver(7)
       mountDecode()
       await nextTick()
-      fakeRadio.state.activeDecoders.ais = 7
+      fakeReceivers.state.activeDecoders.ais = 7
 
       designateReceiver(null)
       await nextTick()
@@ -126,7 +126,7 @@ describe('useOffgridAisDecode', () => {
       designateReceiver(7)
       mountDecode()
       await nextTick()
-      fakeRadio.state.activeDecoders.ais = 7
+      fakeReceivers.state.activeDecoders.ais = 7
 
       designateReceiver(9)
       await nextTick()
@@ -136,9 +136,9 @@ describe('useOffgridAisDecode', () => {
     })
   })
 
-  describe('with no section providing a radio', () => {
+  describe('in an app without the radio hub', () => {
     it('decodes nothing, and does not fail', async () => {
-      fakeRadio.withdraw()
+      fakeReceivers.withdraw()
       designateReceiver(7)
 
       const wrapper = mountDecode()
