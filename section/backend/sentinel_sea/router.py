@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, HTTPException, Query
+from backend.database import get_db
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 # ais_decode is imported for its side effect (B2): it registers the
 # decode.ais.* bus subscriber that upserts AIS events into ais_store, at
@@ -53,6 +55,7 @@ def _status_headers(feed: dict[str, object]) -> dict[str, str]:
 async def get_vessels(
     bbox: str | None = Query(default=None, description="south,west,north,east in degrees"),
     max_rows: int = Query(default=_DEFAULT_MAX_ROWS, ge=1, le=50_000),
+    db: AsyncSession = Depends(get_db),
 ):
     """Return the current vessel picture, newest position first.
 
@@ -60,12 +63,12 @@ async def get_vessels(
     the feed status so the map can label cached vessels as STALE while the
     decoder is down or off channel, rather than silently drawing old data.
     """
-    vessels, feed = await vessel_snapshot.vessel_snapshot(max_rows, _parse_bbox(bbox))
+    vessels, feed = await vessel_snapshot.vessel_snapshot(db, max_rows, _parse_bbox(bbox))
     return JSONResponse({"vessels": vessels, **feed}, headers=_status_headers(feed))
 
 
 @router.get("/vessels/{mmsi}/track")
-async def get_vessel_track(mmsi: str):
+async def get_vessel_track(mmsi: str, db: AsyncSession = Depends(get_db)):
     """Return one vessel's recent path (oldest fix first) plus its current record.
 
     404 when the vessel is not in the store — it has never been heard, or it
@@ -78,11 +81,11 @@ async def get_vessel_track(mmsi: str):
         raise HTTPException(status_code=404, detail="vessel not found")
     return JSONResponse(
         {"mmsi": mmsi, "vessel": vessel, "samples": ais_store.store.track(mmsi)},
-        headers=_status_headers(await vessel_snapshot.feed_status()),
+        headers=_status_headers(await vessel_snapshot.feed_status(db)),
     )
 
 
 @router.get("/status")
-async def get_feed_status():
+async def get_feed_status(db: AsyncSession = Depends(get_db)):
     """The AIS decoder's health: whether a receiver is set, decoding and on channel."""
-    return JSONResponse(await vessel_snapshot.feed_status(), headers={"Cache-Control": "no-store"})
+    return JSONResponse(await vessel_snapshot.feed_status(db), headers={"Cache-Control": "no-store"})

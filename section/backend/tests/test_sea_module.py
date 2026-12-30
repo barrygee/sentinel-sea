@@ -33,10 +33,11 @@ class TestSeaModule:
 
         monkeypatch.setattr(upkeep, "start", upkeep_start)
         monkeypatch.setattr(sea.sea_ais_receiver, "reconcile_now", reconcile_now)
-        monkeypatch.setattr(sea, "_receiver_retry_task", None)
+        monkeypatch.setattr(sea, "_receiver_task", None)
         await sea.lifecycle.start()
         # The reconcile runs in the background, after the upkeep has started.
-        await asyncio.wait_for(sea._receiver_retry_task, timeout=1)
+        await asyncio.sleep(0)
+        await sea.lifecycle.stop()
         assert calls == ["upkeep", "receiver"]
 
     def test_sea_starts_after_the_radio_hub(self):
@@ -46,8 +47,7 @@ class TestSeaModule:
 
 
 class TestSeaReceiverRetry:
-    """A failed startup reconcile (core or the hub still starting) is retried
-    every minute until it succeeds once (P6.4)."""
+    """A designated radio that isn't decoding is tried again every minute."""
 
     @pytest.fixture(autouse=True)
     def quiet_upkeep(self, monkeypatch):
@@ -59,7 +59,7 @@ class TestSeaReceiverRetry:
 
         monkeypatch.setattr(upkeep, "start", upkeep_start)
         monkeypatch.setattr(upkeep, "stop", upkeep_stop)
-        monkeypatch.setattr(sea, "_receiver_retry_task", None)
+        monkeypatch.setattr(sea, "_receiver_task", None)
 
     def outcomes(self, monkeypatch, *results: bool) -> list[bool]:
         """Make reconcile_now return `results` in turn; returns the calls made."""
@@ -74,55 +74,63 @@ class TestSeaReceiverRetry:
         monkeypatch.setattr(sea.sea_ais_receiver, "reconcile_now", reconcile_now)
         return made
 
-    async def test_a_successful_startup_reconcile_needs_no_retry(self, monkeypatch):
-        made = self.outcomes(monkeypatch, True)
-        sleeps: list[float] = []
-
-        async def record_sleep(seconds: float) -> None:
-            sleeps.append(seconds)
-
-        await sea.lifecycle.start()
-        monkeypatch.setattr(sea.asyncio, "sleep", record_sleep)
-        await asyncio.wait_for(sea._receiver_retry_task, timeout=1)
-
-        assert made == [True]
-        assert sleeps == []
-
     async def test_a_failed_start_schedules_a_retry(self, monkeypatch):
         self.outcomes(monkeypatch, False)
 
         await sea.lifecycle.start()
         try:
-            assert sea._receiver_retry_task is not None
-            assert not sea._receiver_retry_task.done()
+            assert sea._receiver_task is not None
+            assert not sea._receiver_task.done()
         finally:
             await sea.lifecycle.stop()
 
-    async def test_retries_a_minute_apart_until_one_succeeds(self, monkeypatch):
-        made = self.outcomes(monkeypatch, False, False, True)
-        sleeps: list[float] = []
+    async def run_checks(self, monkeypatch, needs_retry: list[bool]) -> tuple[list[float], list[bool]]:
+        """Run the loop until `needs_retry` answers run out; returns the waits and the answers used."""
+        remaining = iter(needs_retry)
+        waits: list[float] = []
+        asked: list[bool] = []
+
+        class NoMoreChecks(Exception):
+            """Ends the loop, which otherwise runs for as long as Sea does."""
 
         async def record_sleep(seconds: float) -> None:
-            sleeps.append(seconds)
+            waits.append(seconds)
+
+        async def next_answer() -> bool:
+            for answer in remaining:
+                asked.append(answer)
+                return answer
+            raise NoMoreChecks
 
         monkeypatch.setattr(sea.asyncio, "sleep", record_sleep)
+        monkeypatch.setattr(sea.sea_ais_receiver, "needs_retry", next_answer)
+        with pytest.raises(NoMoreChecks):
+            await sea._keep_receiver_decoding()
+        return waits, asked
 
-        await sea._reconcile_receiver_until_done()
+    async def test_tries_again_each_minute_only_while_it_is_not_decoding(self, monkeypatch):
+        made = self.outcomes(monkeypatch, True, True)
+        waits, asked = await self.run_checks(monkeypatch, [False, True, False])
+        assert made == [True, True]  # at startup, then for the one check that needed it
+        assert asked == [False, True, False]
+        assert waits == [60] * 4
 
-        # The first try is immediate; each retry waits a minute.
+    async def test_a_reconcile_that_failed_is_repeated_without_asking(self, monkeypatch):
+        made = self.outcomes(monkeypatch, False, False, True)
+        waits, asked = await self.run_checks(monkeypatch, [False])
         assert made == [False, False, True]
-        assert sleeps == [sea.RECEIVER_RETRY_S] * 2
-        assert sea.RECEIVER_RETRY_S == 60
+        assert asked == [False]
+        assert waits == [60] * 4
 
     async def test_stop_cancels_a_pending_retry(self, monkeypatch):
         self.outcomes(monkeypatch, False)
         await sea.lifecycle.start()
-        retry = sea._receiver_retry_task
+        retry = sea._receiver_task
 
         await sea.lifecycle.stop()
 
         assert retry is not None and retry.cancelled()
-        assert sea._receiver_retry_task is None
+        assert sea._receiver_task is None
 
     async def test_stop_still_stops_the_upkeep_after_a_retry(self, monkeypatch):
         self.outcomes(monkeypatch, False)

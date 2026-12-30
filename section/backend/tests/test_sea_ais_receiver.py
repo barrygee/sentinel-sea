@@ -11,7 +11,8 @@ test_routers_ais.py. Pinned:
   * the rule: the designated radio decodes whatever the connectivity mode; with
     none designated the radio is released;
   * a hub failure is a logged reply, never an exception that breaks startup or
-    a settings save;
+    a settings save, and its reason is kept for the map's notice;
+  * a designated radio that isn't decoding asks to be retried;
   * only the trigger key schedules a reconcile, and it runs in the background;
   * a config upload announces the trigger setting when it changed.
 """
@@ -38,12 +39,20 @@ class _RecordingBus:
     def __init__(self) -> None:
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.reply: Any = {"ok": True}
+        self.bridge_running = False
 
     async def request(self, subject: str, payload: dict, timeout: float | None = 5.0) -> Any:
+        if subject == "hub.decode.ais.status" and not isinstance(self.reply, Exception):
+            return {"running": self.bridge_running}
         self.requests.append((subject, {key: value for key, value in payload.items() if key != "db"}))
         if isinstance(self.reply, Exception):
             raise self.reply
         return self.reply
+
+
+@pytest.fixture(autouse=True)
+def _no_earlier_failure(monkeypatch):
+    monkeypatch.setattr(sea_ais_receiver, "_last_start_failure", None)
 
 
 @pytest.fixture()
@@ -138,6 +147,89 @@ class TestReconcile:
             async with session_factory() as db:
                 assert (await sea_ais_receiver.reconcile(db))["ok"] is False
         assert "could not start AIS decode on radio 2: radio connect failed: refused" in caplog.text
+
+
+class TestStartFailure:
+    @staticmethod
+    async def _reconcile(factory) -> None:
+        async with factory() as db:
+            await sea_ais_receiver.reconcile(db)
+
+    @pytest.mark.parametrize(
+        "reply, message",
+        [
+            (
+                {"reason": "connect_failed", "message": "radio connect failed: 10.0.0.5:1234"},
+                "The AIS SDR could not be reached",
+            ),
+            ({"reason": "unknown_radio", "message": "Radio not found"}, "The AIS SDR is no longer in the list of SDRs"),
+            (
+                {"reason": "unavailable", "message": "Mast is unavailable. It is switched off."},
+                "Mast is unavailable. It is switched off",
+            ),
+            ({"reason": "unavailable"}, "The AIS SDR could not be started"),
+            ({}, "The AIS SDR could not be started"),
+        ],
+    )
+    async def test_says_why_in_the_operators_terms(self, session_factory, hub, reply, message):
+        await _settings(session_factory, sea__aisSdrRadioId=2)
+        hub.reply = {"ok": False, **reply}
+        await self._reconcile(session_factory)
+        assert sea_ais_receiver.start_failure(2) == message
+        # Another radio's failure says nothing about this one.
+        assert sea_ais_receiver.start_failure(3) is None
+
+    async def test_a_hub_that_does_not_answer_counts_as_a_failure(self, session_factory, hub):
+        await _settings(session_factory, sea__aisSdrRadioId=2)
+        hub.reply = TimeoutError()
+        with pytest.raises(TimeoutError):
+            await self._reconcile(session_factory)
+        assert sea_ais_receiver.start_failure(2) == "The AIS SDR could not be started"
+
+    @pytest.mark.parametrize("next_receiver", [2, None])
+    async def test_forgotten_once_started_or_no_longer_wanted(self, session_factory, hub, next_receiver):
+        await _settings(session_factory, sea__aisSdrRadioId=2)
+        hub.reply = {"ok": False, "reason": "connect_failed"}
+        await self._reconcile(session_factory)
+        hub.reply = {"ok": True}
+        await _settings(session_factory, sea__aisSdrRadioId=next_receiver)
+        await self._reconcile(session_factory)
+        assert sea_ais_receiver.start_failure(2) is None
+
+    async def test_a_repeated_failure_is_logged_once(self, session_factory, hub, caplog):
+        await _settings(session_factory, sea__aisSdrRadioId=2)
+        with caplog.at_level(logging.WARNING, logger=sea_ais_receiver.__name__):
+            for reason in ("connect_failed", "connect_failed", "unknown_radio"):
+                hub.reply = {"ok": False, "reason": reason, "message": reason}
+                await self._reconcile(session_factory)
+        assert [record.getMessage().rsplit(": ")[-1] for record in caplog.records] == [
+            "connect_failed",
+            "unknown_radio",
+        ]
+
+
+class TestNeedsRetry:
+    @pytest.mark.parametrize(
+        "designated, decoding, bridge_running, expected",
+        [
+            (None, None, False, False),  # nothing chosen
+            (2, None, False, True),  # chosen, never started
+            (2, 2, False, True),  # started before, stopped now
+            (2, 3, True, True),  # an earlier receiver still decodes
+            (2, 2, True, False),  # decoding as chosen
+        ],
+    )
+    async def test_only_while_the_designated_radio_is_not_decoding(
+        self, session_factory, hub, designated, decoding, bridge_running, expected
+    ):
+        await _settings(session_factory, sea__aisSdrRadioId=designated, sdr__ais_radio_id=decoding)
+        hub.bridge_running = bridge_running
+        assert await sea_ais_receiver.needs_retry() is expected
+
+    async def test_a_hub_that_does_not_answer_is_retried(self, session_factory, hub):
+        await _settings(session_factory, sea__aisSdrRadioId=2)
+        hub.reply = LookupError("no responder")
+        assert await sea_ais_receiver.needs_retry() is True
 
 
 class TestReconcileNow:

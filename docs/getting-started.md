@@ -60,6 +60,8 @@ SDR Manager looks after the dongles. One runs on each computer, shared by all it
 
 **You should see:** the map, with ships on it as their signals are heard. Near the coast that takes a few minutes: a moored ship sends its position only every three minutes, and its name every six. Sentinel Sea keeps listening after you close the page.
 
+If a yellow notice says the AIS SDR could not be reached, check that the dongle is plugged in and switched on in **Settings › SDR**. Sentinel Sea tries it again every minute.
+
 ## 6. Find a ship
 
 1. Open the **FILTER** tab in the side panel. If you can't see the panel, the button at the bottom left opens it.

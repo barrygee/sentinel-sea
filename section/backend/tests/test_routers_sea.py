@@ -128,6 +128,55 @@ class TestFeedStatus:
         assert body["status"] == "no-source"
         assert body["error"]
 
+    @pytest.fixture()
+    def designated_receiver(self, monkeypatch):
+        """Radio 2 is chosen as the AIS SDR, and no start of it has failed yet."""
+        from sentinel_sea.services import sea_ais_receiver
+
+        settings_by_key = {("sea", "aisSdrRadioId"): 2}
+
+        async def read_setting(_db, namespace, key, default=None):
+            return settings_by_key.get((namespace, key), default)
+
+        monkeypatch.setattr(sea_ais_receiver, "read_setting", read_setting)
+        monkeypatch.setattr(sea_ais_receiver, "_last_start_failure", None)
+        return settings_by_key
+
+    @staticmethod
+    def _fail_start(monkeypatch, radio_id=2):
+        from sentinel_sea.services import sea_ais_receiver
+
+        failure = sea_ais_receiver.StartFailure(radio_id, "The AIS SDR could not be reached")
+        monkeypatch.setattr(sea_ais_receiver, "_last_start_failure", failure)
+
+    def test_a_chosen_receiver_not_started_yet_is_connecting(self, client, designated_receiver):
+        body = client.get("/api/sea/status").json()
+        assert (body["status"], body["error"]) == ("connecting", None)
+
+    def test_a_chosen_receiver_that_could_not_start_is_not_reported_as_missing(
+        self, client, designated_receiver, monkeypatch
+    ):
+        self._fail_start(monkeypatch)
+        response = client.get("/api/sea/vessels")
+        assert response.json()["status"] == "receiver-down"
+        assert response.json()["error"] == "The AIS SDR could not be reached"
+        assert response.headers["X-Cache"] == "STALE"
+
+    def test_reports_the_failure_while_an_earlier_receiver_still_decodes(
+        self, client, designated_receiver, monkeypatch
+    ):
+        designated_receiver[("sdr", "ais_radio_id")] = 3
+        self._register_bridge()
+        self._fail_start(monkeypatch)
+        assert client.get("/api/sea/status").json()["status"] == "receiver-down"
+
+    def test_an_old_failure_is_ignored_once_the_receiver_decodes(self, client, designated_receiver, monkeypatch):
+        # The page can start the decode itself, without the reconcile that clears the failure.
+        designated_receiver[("sdr", "ais_radio_id")] = 2
+        self._register_bridge()
+        self._fail_start(monkeypatch)
+        assert client.get("/api/sea/status").json()["status"] == "live"
+
     def test_reports_live_when_decoding_on_channel(self, client):
         self._register_bridge()
         body = client.get("/api/sea/status").json()

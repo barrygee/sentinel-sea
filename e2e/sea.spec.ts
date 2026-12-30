@@ -145,6 +145,31 @@ test.describe('Sea domain', () => {
     await expect(page.locator('[role="dialog"]')).toBeVisible()
   })
 
+  test('a chosen SDR that cannot be reached keeps the map and says why', async ({ page }) => {
+    const receiverDown = {
+      vessels: [],
+      status: 'receiver-down',
+      error: 'The AIS SDR could not be reached',
+      lastMessageAt: null,
+      silentForMs: null,
+      newestPositionAt: null,
+      vesselCount: 0,
+    }
+    await page.route('**/api/sea/vessels**', (route) => {
+      void route.fulfill({ contentType: 'application/json', body: JSON.stringify(receiverDown) })
+    })
+
+    await page.goto('/sea/')
+    await waitForShellHydration(page)
+
+    const notice = page.locator('.sea-source-notice')
+    await expect(notice).toContainText(/could not be reached/i, { timeout: 10_000 })
+    await expect(page.locator('.no-url-overlay')).toHaveCount(0)
+    await expect(page.locator('#map-sidebar-rail')).toBeVisible()
+    await notice.getByRole('button', { name: /settings › sdr/i }).click()
+    await expect(page).toHaveURL(/\/settings\/sdr/)
+  })
+
   test('a live feed shows no notice', async ({ page }) => {
     await page.goto('/sea/')
     await waitForShellHydration(page)

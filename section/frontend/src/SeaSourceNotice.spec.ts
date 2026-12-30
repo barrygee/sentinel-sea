@@ -34,6 +34,10 @@ describe('SeaSourceNotice', () => {
 
   it.each([
     [
+      'receiver-down',
+      'The AIS SDR could not be started. Check it in Settings › SDR. Sea tries again every minute; vessels shown may be stale.',
+    ],
+    [
       'down',
       "The AIS decoder is not running. Start it with this app's `decoders enable ais` command; vessels shown may be stale.",
     ],
@@ -63,6 +67,15 @@ describe('SeaSourceNotice', () => {
     const banner = wrapper.find('.sea-source-notice')
     expect(banner.find('.warning-notice-icon').attributes('aria-hidden')).toBe('true')
     expect(banner.find('.warning-notice-message .sr-only').text()).toBe('Warning:')
+  })
+
+  it('says why the chosen SDR is not in use', () => {
+    const wrapper = mount(SeaSourceNotice, {
+      props: { feed: feed('receiver-down', { error: 'The AIS SDR could not be reached' }) },
+    })
+    expect(wrapper.find('.sea-source-notice').text()).toContain(
+      'The AIS SDR could not be reached. Check it in',
+    )
   })
 
   it('appends the backend error to the degraded banners', () => {

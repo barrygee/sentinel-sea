@@ -10,7 +10,8 @@ Sentinel. The plan and the handoff are in the platform repo: `docs/split/PLAN.md
 - `~/code/Sentinel` is the original app and is **read-only**.
 - Never edit files in `sentinel/`: change the platform in its own repo, tag it, then move the pin here.
 - Sea imports the platform's `backend` and nothing else: no other section, hub, docs or composer. import-linter checks it.
-  It starts and stops its decoder only through the bus (`services/sea_ais_receiver.py`).
+  It starts and stops its decoder only through the bus (`services/sea_ais_receiver.py`), and tries the chosen SDR again every
+  minute while it isn't decoding (`module.py`). `feed_status()` reports a chosen SDR that won't start as `receiver-down`.
 - A new API route also needs a rule in the platform's `backend/security/guard-policy.json`, or the app won't start.
 - Sea runs without the SDR section. It tunes a radio only for its AIS decoder. Hide anything else that tunes or records
   while `useListening().available` is false.
